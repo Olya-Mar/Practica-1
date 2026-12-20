@@ -1,34 +1,26 @@
-
 # Кейс 2. Восстановление процесса по журналу событий
-# Запуск: python analyze_case2.py
+# Запуск: python discover_process.py
 # Файл students.csv должен лежать рядом с программой.
 
 import csv
 
-# Читаю журнал и группирую события по заявкам.
+# Загружаю журнал и группирую события по заявкам.
 processes = {}
-
 with open("students.csv", encoding="utf-8-sig", newline="") as file:
-    reader = csv.DictReader(file)
-
-    for event in reader:
+    for event in csv.DictReader(file):
         pid = event["ProcessInstanceId"]
-
         if pid not in processes:
             processes[pid] = []
-
         event["EventIndex"] = int(event["EventIndex"])
         processes[pid].append(event)
 
-# Сортирую события внутри каждой заявки.
+# Упорядочиваю события внутри каждой заявки.
 for pid in processes:
     processes[pid].sort(key=lambda event: event["EventIndex"])
 
-# Считаю варианты маршрутов и переходы между активностями.
+# Считаю полные варианты маршрутов, переходы и активности.
 variants = {}
-transitions = []
-
-# Дополнительно считаю количество выполнений каждой активности.
+transitions = set()
 activities = {}
 
 for pid in processes:
@@ -36,92 +28,44 @@ for pid in processes:
     route = []
 
     for event in events:
-        name = event["ActivityName"]
-        route.append(name)
+        activity = event["ActivityName"]
+        route.append(activity)
+        activities[activity] = activities.get(activity, 0) + 1
 
-        if name not in activities:
-            activities[name] = 0
-
-        activities[name] = activities[name] + 1
-
-    # Полный маршрут одной заявки.
+    # Одинаковые последовательности считаются одним вариантом.
     route = tuple(route)
+    variants[route] = variants.get(route, 0) + 1
 
-    if route not in variants:
-        variants[route] = 0
-
-    variants[route] = variants[route] + 1
-
-    # Переходы между соседними активностями.
+    # Добавляю пары соседних активностей без повторов.
     for i in range(len(events) - 1):
         source = events[i]["ActivityName"]
         target = events[i + 1]["ActivityName"]
-        pair = (source, target)
+        transitions.add((source, target))
 
-        if pair not in transitions:
-            transitions.append(pair)
+# Сначала сохраняю самый распространённый маршрут.
+sorted_variants = sorted(variants.items(), key=lambda item: item[1], reverse=True)
 
-# Сортирую варианты по количеству заявок.
-sorted_variants = sorted(
-    variants.items(),
-    key=lambda item: item[1],
-    reverse=True
-)
-
-# Сохраняю полные варианты процесса.
 with open("variants.csv", "w", encoding="utf-8-sig", newline="") as file:
     writer = csv.writer(file)
-
-    writer.writerow([
-        "Variant",
-        "Route",
-        "NumberOfCases",
-        "Share"
-    ])
+    writer.writerow(["Variant", "Route", "NumberOfCases", "Share"])
 
     number = 1
-
     for route, count in sorted_variants:
-        share = count / len(processes)
+        writer.writerow(["V" + str(number), " > ".join(route), count,
+                         format(count / len(processes), ".3f")])
+        number += 1
 
-        writer.writerow([
-            "V" + str(number).zfill(2),
-            " > ".join(route),
-            count,
-            format(share, ".3f")
-        ])
-
-        number = number + 1
-
-# Сохраняю уникальные переходы.
 with open("student_transitions.csv", "w", encoding="utf-8-sig", newline="") as file:
     writer = csv.writer(file)
-
-    writer.writerow([
-        "SourceActivity",
-        "TargetActivity"
-    ])
-
-    for source, target in transitions:
+    writer.writerow(["SourceActivity", "TargetActivity"])
+    for source, target in sorted(transitions):
         writer.writerow([source, target])
 
-# Вывожу основные результаты.
 print("Всего заявок:", len(processes))
-
-events_count = 0
-
-for pid in processes:
-    events_count = events_count + len(processes[pid])
-
-print("Всего событий:", events_count)
-print("Различных вариантов:", len(variants))
+print("Всего событий:", sum(len(events) for events in processes.values()))
+print("Полных вариантов:", len(variants))
 print("Уникальных переходов:", len(transitions))
-
-print()
-print("Количество выполнений активностей:")
-
-for name in activities:
-    print(name, "-", activities[name])
-
-print()
-print("Таблицы variants.csv и student_transitions.csv сохранены.")
+print("Количество событий по активностям:")
+for activity, count in activities.items():
+    print(activity, "-", count)
+print("Созданы variants.csv и student_transitions.csv")
