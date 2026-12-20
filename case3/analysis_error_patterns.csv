@@ -1,0 +1,31 @@
+﻿Сообщение ошибки из лога;Количество строк
+Network Exception;17889
+[error] app/dns: udp:N.N.N.N:N cannot find the pending request;4687
+connect failed: WebSocketChannelException: SocketException: Failed host lookup: 'api.pipster.win' (O;4212
+Handshake failed: WebSocketChannelException: SocketException: Failed host lookup: 'api.pipster.win' ;3695
+[error] proxy/tun: connection was refused;2858
+"[error] app/dns: failed to retrieve response for ire-oneid.shalltry.com. > post ""https://dns.quad9.n";2334
+"[error] app/dns: failed to retrieve response for z-m-gateway.facebook.com. > post ""https://dns.googl";2242
+"[error] app/dns: failed to retrieve response for z-m-gateway.facebook.com. > post ""https://cloudflar";2190
+"[error] app/dns: failed to retrieve response for z-m-gateway.facebook.com. > post ""https://dns.quad9";2159
+"[error] app/dns: failed to retrieve response for mobile.events.data.microsoft.com. > post ""https://d";2071
+"[error] app/dns: failed to retrieve response for g.whatsapp.net. > post ""https://dns.google/dns-quer";1812
+"[error] app/dns: failed to retrieve response for mobile.pipe.aria.microsoft.com. > post ""https://dns";1763
+"[error] app/dns: failed to retrieve response for play.googleapis.com. > post ""https://dns.google/dns";1749
+"[error] app/dns: failed to retrieve response for g.whatsapp.net. > post ""https://cloudflare-dns.com/";1745
+"[error] app/dns: failed to retrieve response for play.googleapis.com. > post ""https://cloudflare-dns";1706
+"[error] app/dns: failed to retrieve response for g.whatsapp.net. > post ""https://dns.quad9.net/dns-q";1704
+"[error] app/dns: failed to retrieve response for play.googleapis.com. > post ""https://dns.quad9.net/";1684
+"[error] app/dns: failed to retrieve response for g-fallback.whatsapp.net. > post ""https://dns.google";1647
+"[error] app/dns: failed to retrieve response for g-fallback.whatsapp.net. > post ""https://cloudflare";1599
+"[error] app/dns: failed to retrieve response for g-fallback.whatsapp.net. > post ""https://dns.quad9.";1556
+"[error] app/dns: failed to retrieve response for youtubei.googleapis.com. > post ""https://dns.google";1259
+"[error] app/dns: failed to retrieve response for mtalk.google.com. > post ""https://dns.google/dns-qu";1214
+"[error] app/dns: failed to retrieve response for youtubei.googleapis.com. > post ""https://cloudflare";1189
+"[error] app/dns: failed to retrieve response for mtalk.google.com. > post ""https://cloudflare-dns.co";1145
+"[error] app/dns: failed to retrieve response for youtubei.googleapis.com. > post ""https://dns.quad9.";1144
+"[error] app/dns: failed to retrieve response for mtalk.google.com. > post ""https://dns.quad9.net/dns";1107
+"[error] app/dns: failed to retrieve response for android.googleapis.com. > post ""https://dns.google/";1044
+"[error] app/dns: failed to retrieve response for mobile.events.data.microsoft.com. > post ""https://c";1036
+"[error] app/dns: failed to retrieve response for android.googleapis.com. > post ""https://cloudflare-";1026
+"[error] app/dns: failed to retrieve response for android.googleapis.com. > post ""https://dns.quad9.n";1016
