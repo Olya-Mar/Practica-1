@@ -1,196 +1,159 @@
-# Кейс 1 ЭЛМА. Запуск: python analyze_case1.py
-# Файл students.csv должен лежать рядом с программой.
-
+"""Поиск необычных заявок.
+Запуск: python analyze.py students.csv [папка_результата]
+"""
 import csv
-from datetime import datetime, timedelta
+import datetime as dt
+import os
+import sys
+from collections import defaultdict, Counter
+from statistics import median
 
-CUTOFF = datetime.fromisoformat("2026-07-01T00:00:00+03:00")
+CUT_OFF = dt.datetime.fromisoformat("2026-07-01T00:00:00+03:00")
+
+# Идентификаторы этапов из журнала
+CHECK = "/items/1c615d39-e4ec-5d8b-b223-7fa382ba7bf9"
+MANAGER = "/items/1c6d6ed5-2495-5b70-a31e-7f8369650b96"
+BUDGET = "/items/69bc0ab8-ae83-5bd5-977d-2f95ae3aded4"
+LEGAL = "/items/f19a4549-65d5-5ca3-8dd6-157ee362efdd"
+BUY = "/items/f1c3ba38-c7dd-5c24-aa7d-984da2f48d7e"
+NAMES = {CHECK:"Проверка заявки", MANAGER:"Согласование руководителем",
+         BUDGET:"Согласование бюджета", LEGAL:"Проверка договора",
+         BUY:"Исполнение заявки"}
+ROLES = {CHECK:"specialist", MANAGER:"manager", BUDGET:"finance",
+         LEGAL:"legal", BUY:"procurement"}
 
 
-def work_hours(start, end):
-    hours = 0
-    day = start.replace(hour=0, minute=0, second=0, microsecond=0)
-    while day < end:
+def working_hours(start, finish):
+    """Считает часы по календарю: будни, 09:00-18:00."""
+    total = 0
+    day = start.date()
+    while day <= finish.date():
         if day.weekday() < 5:
-            left = max(start, day.replace(hour=9))
-            right = min(end, day.replace(hour=18))
+            opening = dt.datetime.combine(day, dt.time(9), start.tzinfo)
+            closing = dt.datetime.combine(day, dt.time(18), start.tzinfo)
+            left = max(start, opening)
+            right = min(finish, closing)
             if right > left:
-                hours = hours + (right - left).total_seconds() / 3600
-        day = day + timedelta(days=1)
-    return hours
+                total += (right - left).total_seconds() / 3600
+        day += dt.timedelta(days=1)
+    return total
 
 
-def median(values):
-    values = sorted(values)
-    middle = len(values) // 2
-    if len(values) % 2 == 1:
-        return values[middle]
-    return (values[middle - 1] + values[middle]) / 2
+def main(source, output_folder):
+    # Читаем журнал и сортируем события каждой заявки по EventIndex
+    processes = defaultdict(list)
+    with open(source, encoding="utf-8-sig", newline="") as file:
+        for event in csv.DictReader(file):
+            processes[event["ProcessInstanceId"]].append(event)
+    for events in processes.values():
+        events.sort(key=lambda event: int(event["EventIndex"]))
 
+    findings = []
+    def add(pid, kind, reason):
+        findings.append([pid, kind, reason])
 
-def event_index(event):
-    return int(event["EventIndex"])
+    # Проверяем дату, роли и обязательный маршрут каждой заявки
+    for pid, events in processes.items():
+        after_cutoff = [e for e in events
+                        if dt.datetime.fromisoformat(e["Timestamp"]) > CUT_OFF]
+        if after_cutoff:
+            first = min(dt.datetime.fromisoformat(e["Timestamp"]) for e in after_cutoff)
+            add(pid, "Событие за пределами среза",
+                f"После среза найдено событий: {len(after_cutoff)}. Первое: {first.isoformat()}.")
 
+        closed = [e for e in events if e["EventType"] == "task_completed"]
+        for event in closed:
+            expected = ROLES.get(event["ActivityId"])
+            if expected and event["Role"] != expected:
+                add(pid, "Роль не соответствует этапу",
+                    f"Этап «{event['ActivityName']}» закрыт ролью {event['Role']}; "
+                    f"ожидается роль {expected}.")
 
-# Читаю журнал и группирую события по заявкам.
-processes = {}
-with open("students.csv", encoding="utf-8-sig", newline="") as file:
-    for event in csv.DictReader(file):
-        event["date"] = datetime.fromisoformat(event["Timestamp"])
-        pid = event["ProcessInstanceId"]
-        if pid not in processes:
-            processes[pid] = []
-        processes[pid].append(event)
+        finished = next((e for e in reversed(events)
+                         if e["EventType"] == "process_completed"), None)
+        if not finished or finished["Result"] != "fulfilled":
+            continue
 
-for pid in processes:
-    processes[pid].sort(key=event_index)
+        route = [e["ActivityId"] for e in closed]
+        required = [CHECK, MANAGER, BUDGET]
+        if events[0]["RequestType"] == "contract":
+            required.append(LEGAL)
+        required.append(BUY)
 
-
-tasks = []
-open_tasks = []
-routes = {}
-late_events = {}
-for pid in processes:
-    before = []
-    after = []
-
-    for event in processes[pid]:
-        if event["date"] <= CUTOFF:
-            before.append(event)
+        missing = [step for step in required if step not in route]
+        if missing:
+            labels = [NAMES[step] for step in missing]
+            add(pid, "Нет обязательного этапа",
+                "Процесс fulfilled, но отсутствует закрытие этапа: " + ", ".join(labels) + ".")
         else:
-            after.append(event)
+            last_steps = [max(i for i, step in enumerate(route) if step == required_step)
+                          for required_step in required]
+            if last_steps != sorted(last_steps):
+                add(pid, "Нарушена последовательность этапов",
+                    "Процесс fulfilled, но обязательные этапы закрыты не в ожидаемом порядке.")
 
-    if after:
-        late_events[pid] = after
+    # Считаем длительность заданий; незакрытые измеряем только до среза
+    tasks = defaultdict(list)
+    for events in processes.values():
+        for event in events:
+            if event["TaskId"]:
+                tasks[event["TaskId"]].append(event)
 
-    created = {}
-    completed = {}
-    route = []
-    finished = False
+    durations = []
+    for events in tasks.values():
+        created = next((e for e in events if e["EventType"] == "task_created"), None)
+        closed = next((e for e in events if e["EventType"] == "task_completed"), None)
+        if not created:
+            continue
+        start = dt.datetime.fromisoformat(created["Timestamp"])
+        finish = dt.datetime.fromisoformat(closed["Timestamp"]) if closed else CUT_OFF
+        if finish < start:
+            continue
+        durations.append({"pid":created["ProcessInstanceId"],
+                          "type":created["RequestType"], "activity":created["ActivityId"],
+                          "name":created["ActivityName"], "closed":closed is not None,
+                          "calendar":(finish-start).total_seconds()/3600,
+                          "work":working_hours(start, finish)})
 
-    for event in before:
-        kind = event["EventType"]
-        task_id = event["TaskId"]
+    # Для каждой пары «тип заявки — этап» находим медиану закрытых заданий
+    usual = defaultdict(list)
+    for task in durations:
+        if task["closed"]:
+            usual[(task["type"], task["activity"])].append(task["work"])
 
-        if kind == "task_created":
-            created[task_id] = event
-        elif kind == "task_completed":
-            completed[task_id] = event
-            route.append(event["ActivityName"])
-        elif kind == "process_completed":
-            finished = True
+    # Отмечаем задания дольше пяти медиан своей группы.
+    for task in durations:
+        group = (task["type"], task["activity"])
+        if not usual[group]:
+            continue
+        middle = median(usual[group])
+        if middle <= 0 or task["work"] <= 5 * middle:
+            continue
+        kind = "Долгое выполнение" if task["closed"] else "Долгое открытое ожидание"
+        add(task["pid"], kind,
+            f"Этап «{task['name']}»: {task['work']:.1f} рабочих ч "
+            f"({task['calendar']:.1f} календарных ч); порог для {task['type']} "
+            f"= {5*middle:.1f} рабочих ч.")
 
-    for task_id in created:
-        start_event = created[task_id]
-        if task_id in completed:
-            end_event = completed[task_id]
-            calendar = (end_event["date"] - start_event["date"]).total_seconds() / 3600
-            working = work_hours(start_event["date"], end_event["date"])
-            tasks.append((pid, start_event["ActivityName"], working, calendar))
-        else:
-            waiting = work_hours(start_event["date"], CUTOFF)
-            open_tasks.append((pid, start_event["ActivityName"], waiting))
+    # Сохраняем результаты в требуемом формате
+    os.makedirs(output_folder, exist_ok=True)
+    result = os.path.join(output_folder, "anomalies.csv")
+    with open(result, "w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["ProcessInstanceId", "AnomalyType", "Explanation"])
+        writer.writerows(findings)
 
-    if finished:
-        routes[pid] = tuple(route)
-
-
-# Считаю медиану рабочего времени для каждого этапа.
-times = {}
-for task in tasks:
-    name = task[1]
-    if name not in times:
-        times[name] = []
-    times[name].append(task[2])
-
-medians = {}
-for name in times:
-    medians[name] = median(times[name])
-
-
-anomalies = []
-
-# Долгие закрытые задания: больше пяти медиан своего этапа.
-for pid, name, working, calendar in tasks:
-    usual = medians[name]
-    if working > 5 * usual:
-        explanation = (
-            "Этап '" + name + "' занял " + format(working, ".1f") +
-            " рабочих ч и " + format(calendar, ".1f") +
-            " календарных ч. Медиана: " + format(usual, ".2f") +
-            " рабочих ч; порог: " + format(5 * usual, ".2f") + " ч."
-        )
-        anomalies.append([pid, "Долгое задание", explanation])
-
-
-# Открытая заявка сама по себе не аномалия.
-# Отмечаю только незакрытые задания с ожиданием больше пяти медиан.
-for pid, name, waiting in open_tasks:
-    usual = medians.get(name, 0)
-    if usual > 0 and waiting > 5 * usual:
-        explanation = (
-            "Задание '" + name + "' не закрыто на дату среза. Ожидание: " +
-            format(waiting, ".1f") + " рабочих ч. Медиана: " +
-            format(usual, ".2f") + " ч; порог: " +
-            format(5 * usual, ".2f") + " ч."
-        )
-        anomalies.append([pid, "Длительное ожидание", explanation])
+    counts = Counter(row[1] for row in findings)
+    print("Всего процессов:", len(processes))
+    print("Строк с отклонениями:", len(findings))
+    print("Процессов с флагами:", len(set(row[0] for row in findings)))
+    for kind, count in sorted(counts.items()):
+        print(kind + ":", count)
+    print("Результат:", result)
 
 
-# События после 1 июля.
-for pid in late_events:
-    events = late_events[pid]
-    explanation = (
-        "После даты среза найдено событий: " + str(len(events)) +
-        ". Первое событие: " + events[0]["date"].strftime("%Y-%m-%d %H:%M:%S") +
-        ". В описании датасета указано, что таких событий быть не должно."
-    )
-    anomalies.append([pid, "События после среза", explanation])
-
-
-# Считаю частоту маршрутов завершённых заявок.
-route_counts = {}
-for pid in routes:
-    route = routes[pid]
-    if route not in route_counts:
-        route_counts[route] = 0
-    route_counts[route] = route_counts[route] + 1
-
-usual_route = ()
-usual_count = 0
-for route in route_counts:
-    if route_counts[route] > usual_count:
-        usual_route = route
-        usual_count = route_counts[route]
-
-# Редкий маршрут встречается не более пяти раз.
-for pid in routes:
-    route = routes[pid]
-    if route and route_counts[route] <= 5:
-        explanation = (
-            "Такой маршрут встретился " + str(route_counts[route]) +
-            " раз(а): " + " -> ".join(route) +
-            ". Самый частый маршрут встретился " + str(usual_count) +
-            " раз(а): " + " -> ".join(usual_route) + "."
-        )
-        anomalies.append([pid, "Редкий маршрут", explanation])
-
-
-# Записываю таблицу результатов.
-with open("anomalies.csv", "w", encoding="utf-8-sig", newline="") as file:
-    writer = csv.writer(file)
-    writer.writerow(["ProcessInstanceId", "AnomalyType", "Explanation"])
-    writer.writerows(anomalies)
-
-print("Всего заявок:", len(processes))
-print("Заданий, закрытых к срезу:", len(tasks))
-print("Завершённых заявок к срезу:", len(routes))
-print("Всего строк с отклонениями:", len(anomalies))
-for name in ["Долгое задание", "Длительное ожидание",
-             "События после среза", "Редкий маршрут"]:
-    count = 0
-    for item in anomalies:
-        if item[1] == name:
-            count = count + 1
-    print(name + ":", count)
-print("Результат сохранён в anomalies.csv")
+if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit(__doc__)
+    output = sys.argv[2] if len(sys.argv) == 3 else "."
+    main(sys.argv[1], output)
